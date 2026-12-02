@@ -1,6 +1,4 @@
 # Git
-- Don't create git branches except for subagent-driven builds.
-
 ## Git commit messages
 - In *addition* to normal stuff that goes into commit message bodies
   - Include info about the reasoning that led to the changes, so that later we could flag contradictory design decisions:
