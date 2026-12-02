@@ -7,8 +7,6 @@
   do next. Say a thing once per run.
 - Fail early with a clear `ERROR:` and a non-zero exit.
 - Output is deterministic: stable sort order and tie-breaks.
-- Offer an offline mode (capture state, replay it) so users can try the tool
-  and report bugs without touching production.
 
 # CLI Tool Code
 - Separate deciding from printing: e.g. `plan()` returns a typed result and
