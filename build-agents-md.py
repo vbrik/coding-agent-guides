@@ -2,6 +2,7 @@
 """Build an AGENTS.md from instruction snippets and print it to stdout."""
 
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 
@@ -21,7 +22,12 @@ def build(paths: list[Path]) -> str:
     """Return the AGENTS.md text: header, then each snippet under a source marker."""
     parts = [HEADER.format(sources=" ".join(p.name for p in paths))]
     for p in paths:
-        parts.append(f"<!-- source: {p.name} -->\n{p.read_text().strip()}\n")
+        data = p.read_bytes()
+        # Hash lets you tell whether a deployed AGENTS.md has the current snippet text.
+        digest = hashlib.sha256(data).hexdigest()[:12]
+        parts.append(
+            f"<!-- source: {p.name} sha256:{digest} -->\n{data.decode().strip()}\n"
+        )
     return "\n".join(parts)
 
 

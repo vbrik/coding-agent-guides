@@ -6,13 +6,13 @@ project needs from `instructions/` and build one `AGENTS.md` from them.
 ## Usage
 
 ```sh
-./build-agents-md.py instructions/AGENTS-v8.md instructions/CODE-v3.md > /path/to/project/AGENTS.md
+./build-agents-md.py instructions/BASE.md instructions/CODE.md > /path/to/project/AGENTS.md
 ln -s AGENTS.md /path/to/project/CLAUDE.md   # Claude Code reads CLAUDE.md
 ```
 
 - The output inlines every snippet, so agents can't skip loading them. Each
-  snippet is marked with its source file, `-vN` suffix included, so you can
-  see how far behind a project is.
+  snippet is marked with its file name and a short SHA-256 of its content;
+  compare with `sha256sum instructions/*.md` to see which are out of date.
 - Don't edit the generated `AGENTS.md`. To update it, rerun the command.
 
 ## Conventions in the target project
@@ -28,7 +28,7 @@ ln -s AGENTS.md /path/to/project/CLAUDE.md   # Claude Code reads CLAUDE.md
 
 | File | Contents |
 |---|---|
-| `AGENTS` | Base: ask clarifying questions; flag contradictions, simplification and reuse opportunities; never push. Include it always. |
+| `BASE` | Base: ask clarifying questions; flag contradictions, simplification and reuse opportunities; never push. Include it always. |
 | `CLI-DESIGN` | Flag scope creep; dry-run mode for destructive operations. |
 | `CLI-WRITING-STYLE` | Writing style for READMEs, `--help`, docstrings, comments and runtime messages. |
 | `CODE` | Code readability, docstrings, modern language features; unit tests. |

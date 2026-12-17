@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -11,19 +12,23 @@ def run(*args: str) -> subprocess.CompletedProcess:
     )
 
 
+def sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+
+
 def test_snippets_in_order(tmp_path: Path) -> None:
-    a, b = tmp_path / "A-v1.md", tmp_path / "B-v2.md"
+    a, b = tmp_path / "A.md", tmp_path / "B.md"
     a.write_text("# A\n- alpha\n")
     b.write_text("# B\n- beta\n")
     out = run(str(a), str(b))
     assert out.returncode == 0
     text = out.stdout
-    assert "from: A-v1.md B-v2.md" in text
+    assert "from: A.md B.md" in text
     assert "@AGENTS-THIS.md" in text
     order = [
-        "<!-- source: A-v1.md -->",
+        f"<!-- source: A.md sha256:{sha(a)} -->",
         "- alpha",
-        "<!-- source: B-v2.md -->",
+        f"<!-- source: B.md sha256:{sha(b)} -->",
         "- beta",
     ]
     positions = [text.index(s) for s in order]
