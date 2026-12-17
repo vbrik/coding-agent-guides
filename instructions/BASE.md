@@ -8,3 +8,4 @@
 - Flag simplification opportunities
 - Flag code reuse opportunities
 - Never push git commits unless requested by user
+- Flag if CLAUDE.md symlink to AGENTS.md doesn't exist
