@@ -1,19 +1,25 @@
 # coding-agent-guides
 
-Modular `AGENTS.md` instructions for LLM coding agents. Pick the snippets a
-project needs from `instructions/` and build one `AGENTS.md` from them.
+Modular `AGENTS.md` instructions for LLM coding agents. Pick the sections and
+bullets a project needs from `instructions.md` in a terminal UI; the tool
+prints the resulting `AGENTS.md`.
 
 ## Usage
 
 ```sh
-./build-agents-md.py instructions/BASE.md instructions/CODE.md > /path/to/project/AGENTS.md
-ln -s AGENTS.md /path/to/project/CLAUDE.md   # Claude Code reads CLAUDE.md
+./build_agents_md.py > /path/to/project/AGENTS.md   # needs uv; installs textual itself
+ln -s AGENTS.md /path/to/project/CLAUDE.md         # Claude Code reads CLAUDE.md
 ```
 
-- The output inlines every snippet, so agents can't skip loading them. Each
-  snippet is marked with its file name and a short SHA-256 of its content;
-  compare with `sha256sum instructions/*.md` to see which are out of date.
-- Don't edit the generated `AGENTS.md`. To update it, rerun the command.
+Keys: arrows move, Enter expands/collapses, Space selects a bullet or a whole
+section, Ctrl+S prints the result, Q or Esc quits with no output (exit 1).
+The UI draws on stderr, so redirecting stdout is safe.
+
+- The output inlines every selected bullet, so agents can't skip loading
+  them.
+- Its first line records a short SHA-256 of `instructions.md`; compare with
+  `sha256sum instructions.md` to see whether the project is out of date.
+- Don't edit the generated `AGENTS.md`. To update it, rerun the tool.
 
 ## Conventions in the target project
 
@@ -22,22 +28,21 @@ ln -s AGENTS.md /path/to/project/CLAUDE.md   # Claude Code reads CLAUDE.md
   It's referenced at runtime (`@AGENTS-THIS.md` for Claude Code, plus a prose
   instruction for other agents), so edits need no rebuild.
 - `AGENTS-FIELD-NOTES.md`: lessons learned, maintained by agents. Opt-in via
-  the `FIELD-NOTES` snippet.
+  the "Field notes" section.
 
-## Snippets
+## Areas of `instructions.md`
 
-| File | Contents |
+| Section | Contents |
 |---|---|
-| `BASE` | Base: ask clarifying questions; flag contradictions, simplification and reuse opportunities; never push. Include it always. |
-| `CLI-DESIGN` | Flag scope creep; dry-run mode for destructive operations. |
-| `CLI-WRITING-STYLE` | Writing style for READMEs, `--help`, docstrings, comments and runtime messages. |
-| `CODE` | Code readability, docstrings, modern language features; unit tests. |
-| `DO-NO-EVIL` | Leave the host system alone: no package installs, config changes, `sudo` or privilege escalation. |
-| `DOCUMENTATION-EXTRAS` | Keep a terms file, linked from the README. |
-| `FIELD-NOTES` | Read and maintain `AGENTS-FIELD-NOTES.md`. |
-| `GIT` | Record reasoning and design choices in commit messages. |
-| `PROJECT-DISCOVERABILITY` | Keep the README and GitHub About/Topics search-engine friendly. |
-| `PYTHON` | Run `ruff format` and `ruff check`. |
+| Agent | Ask clarifying questions; flag contradictions, simplification and reuse opportunities. |
+| Safety | No dangerous operations; leave the host and remote systems alone: no installs, config changes, `sudo`. |
+| Git | Never push unasked; record reasoning and design choices in commit messages. |
+| Code | Readability, docstrings, modern language features within stated limits; testing; Python; CLI tools. |
+| Writing style | READMEs, `--help`, docstrings, comments and runtime messages. |
+| Project | Discoverability; terms file linked from the README. |
+| Field notes | Read and maintain `AGENTS-FIELD-NOTES.md`. |
+
+Tests: `uv run --with textual --with pytest pytest -q`.
 
 `AGENTS.md` (symlinked as `CLAUDE.md`) holds instructions for agents working
 on this repo itself. Don't deploy it.
