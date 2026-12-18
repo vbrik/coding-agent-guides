@@ -166,8 +166,8 @@ class Selector(App[str]):
     BINDINGS: ClassVar = [
         # priority: Tree binds space to expand/collapse; enter still does that
         Binding("space", "toggle", "Select", priority=True),
-        Binding("ctrl+s", "save", "Save"),
-        Binding("q,escape", "quit", "Quit"),
+        Binding("ctrl+s", "save", "Save-and-quit"),
+        Binding("q,escape", "quit", "Quit-without-saving"),
     ]
 
     def __init__(self, root: Section, source: str) -> None:
