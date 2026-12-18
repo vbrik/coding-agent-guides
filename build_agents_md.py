@@ -153,6 +153,12 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
     }
     """
 
+    BINDINGS: ClassVar = [
+        # Replace the inherited horizontal scrolling, which wrapping made pointless
+        Binding("right", "expand_section", "Expand", show=False),
+        Binding("left", "collapse_or_parent", "Collapse", show=False),
+    ]
+
     def __init__(self, doc: Section, selected: set[Bullet]) -> None:
         super().__init__("instructions")
         self.show_root = False
@@ -260,6 +266,24 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
             last += 1
         self.scroll_to_line(last, animate=False)  # show the whole item...
         self.scroll_to_line(line, animate=False)  # ...unless it's taller than the screen
+
+    def cursor_section(self) -> TreeNode | None:
+        """The node under the cursor if it's a section. Bullets are left alone: they stay
+        expanded, since collapsing one would hide its wrapped continuation lines."""
+        node = self.cursor_node
+        return node if node is not None and isinstance(node.data, Section) else None
+
+    def action_expand_section(self) -> None:
+        if node := self.cursor_section():
+            node.expand()
+
+    def action_collapse_or_parent(self) -> None:
+        """Collapse the section under the cursor; on a bullet or a collapsed section, move
+        to the enclosing section instead, so repeated presses climb and fold the tree."""
+        if (node := self.cursor_section()) and node.is_expanded:
+            node.collapse()
+        elif (node := self.cursor_node) and node.parent not in (None, self.root):
+            self.move_cursor(node.parent, animate=False)
 
     def render_label(self, node: TreeNode, base_style: Style, style: Style) -> Text:
         if isinstance(node.data, SubLine) and node.parent is self.cursor_node:

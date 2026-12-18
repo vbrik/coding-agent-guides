@@ -108,6 +108,42 @@ def test_ui_cursor_skips_continuation_lines() -> None:
     assert lit_on_a2 and not lit_on_a1  # continuation lines share the bullet's highlight
 
 
+def test_ui_right_expands_left_collapses_or_jumps_to_section() -> None:
+    # Lines with A expanded: 0 A, 1 a1, 2 a2, 3 continued, 4 sub, 5 A sub, (6 as1), B
+    async def run() -> tuple[list[tuple[str, int, bool, bool]], bool]:
+        app = Selector(parse(DOC), "x")
+        async with app.run_test() as pilot:
+            tree = app.query_one("Tree")
+            a = tree.root.children[0]
+            a2, a_sub = a.children[1:]
+            keys = "right right down down left down down down right down left left left left left"
+            states = []
+            for key in keys.split():
+                await pilot.press(key)
+                states.append((key, tree.cursor_line, a.is_expanded, a_sub.is_expanded))
+            return states, a2.is_expanded
+
+    states, a2_expanded = asyncio.run(run())
+    assert states == [
+        ("right", 0, True, False),  # expands A
+        ("right", 0, True, False),  # already expanded
+        ("down", 1, True, False),
+        ("down", 2, True, False),
+        ("left", 0, True, False),  # bullet a2: jumps to its section, A
+        ("down", 1, True, False),
+        ("down", 2, True, False),
+        ("down", 5, True, False),
+        ("right", 5, True, True),  # expands A sub
+        ("down", 6, True, True),
+        ("left", 5, True, True),  # bullet as1: jumps to A sub
+        ("left", 5, True, False),  # collapses A sub
+        ("left", 0, True, False),  # collapsed A sub: jumps to A
+        ("left", 0, False, False),  # collapses A
+        ("left", 0, False, False),  # collapsed top-level section: nowhere to go
+    ]
+    assert a2_expanded  # Left on a bullet never collapses its wrapped lines
+
+
 def test_wrap_hangs_under_text_after_marker() -> None:
     text = "- one two three four five six\n  - seven eight nine ten\n  plain words here"
     assert wrap(text, 14) == [
