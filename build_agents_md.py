@@ -13,9 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
+from rich.segment import Segment
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.strip import Strip
 from textual.widgets import Footer, Tree
 from textual.widgets.tree import TreeNode
 
@@ -118,15 +120,44 @@ def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
 
 
 class InstructionTree(Tree[Section | Bullet | SubLine]):
-    """Tree that lists its horizontal scroll keys in the footer: long bullets overflow
-    the screen, and the inherited arrow bindings are hidden, so nothing showed you could
-    scroll."""
+    """Tree that shows where long bullets overflow the screen: "->" on rows cut off at
+    the right edge, and the horizontal scroll keys in the footer (the inherited arrow
+    bindings are hidden, so nothing showed you could scroll)."""
+
+    MORE = "->"
+    COMPONENT_CLASSES: ClassVar = {"instruction-tree--more"}
+    DEFAULT_CSS = """
+    InstructionTree > .instruction-tree--more {
+        color: $text-accent;
+        text-style: bold;
+    }
+    """
 
     _scroll = Binding.Group("Scroll", compact=True)
     BINDINGS: ClassVar = [
         Binding("left", "scroll_left", "Scroll left", key_display="←", group=_scroll),
         Binding("right", "scroll_right", "Scroll right", key_display="→", group=_scroll),
     ]
+
+    def row_width(self, node: TreeNode) -> int:
+        """Cells the node's row takes unscrolled: one guide per ancestor, then the label.
+        Assumes show_root is off, as Selector sets it."""
+        ancestors, parent = 0, node.parent
+        while parent is not None and parent is not self.root:
+            ancestors, parent = ancestors + 1, parent.parent
+        return ancestors * self.guide_depth + self.get_label_width(node)
+
+    def render_line(self, y: int) -> Strip:
+        strip = super().render_line(y)
+        width = self.size.width
+        node = self.get_node_at_line(y + self.scroll_offset.y)
+        if node is None or width <= len(self.MORE):
+            return strip
+        if self.row_width(node) <= self.scroll_offset.x + width:
+            return strip
+        style = self.rich_style + self.get_component_rich_style("instruction-tree--more")
+        more = Strip([Segment(self.MORE, style)])
+        return Strip.join([strip.crop(0, width - len(self.MORE)), more])
 
 
 class Selector(App[str]):

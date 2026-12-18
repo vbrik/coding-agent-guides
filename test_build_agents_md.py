@@ -98,6 +98,27 @@ def test_ui_footer_advertises_horizontal_scroll() -> None:
     assert scroll_x > 0
 
 
+def test_ui_marks_rows_cut_off_at_right_edge() -> None:
+    long_doc = "# A\n- " + "word " * 40 + "\n- short\n"
+
+    async def run() -> tuple[list[str], list[str]]:
+        app = Selector(parse(long_doc), "x")
+        async with app.run_test(size=(40, 10)) as pilot:
+            tree = app.query_one("Tree")
+            tree.root.expand_all()
+            await pilot.pause()
+            before = [tree.render_line(y).text for y in range(3)]
+            tree.scroll_to(x=tree.max_scroll_x, animate=False)
+            await pilot.pause()
+            after = [tree.render_line(y).text for y in range(3)]
+            return before, after
+
+    (section, long, short), after = asyncio.run(run())
+    assert long.endswith("->") and "word" in long
+    assert not section.rstrip().endswith("->") and not short.rstrip().endswith("->")
+    assert not any(row.rstrip().endswith("->") for row in after)  # scrolled to the end
+
+
 def test_ui_toggle_twice_clears() -> None:
     async def run() -> set[Bullet]:
         app = Selector(parse(DOC), "x")
