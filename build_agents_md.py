@@ -9,11 +9,11 @@ import argparse
 import hashlib
 import re
 import sys
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
-from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -114,6 +114,25 @@ def render(root: Section, selected: set[Bullet], source: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip() + "\n"
 
 
+def wrap(text: str, width: int) -> list[str]:
+    """A bullet's display lines: each markdown line wrapped to width, its wrapped part
+    indented to line up with the text after the line's indent and "- " marker.
+
+    shortcut: measures characters, not terminal cells, so wide characters (CJK, some
+    emoji) can overflow; instructions.md has none.
+    """
+    out = []
+    for line in text.splitlines():
+        hang = re.match(r"\s*(- )?", line).end()
+        out += textwrap.wrap(
+            line,
+            max(width, hang + 10),  # too narrow to wrap usefully: let the edge cut it
+            subsequent_indent=" " * hang,
+            break_on_hyphens=False,
+        ) or [""]
+    return out
+
+
 def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
     """Checkbox for a node: x all selected, - some, space none."""
     n = sum(b in selected for b in bullets(node))
@@ -121,27 +140,97 @@ def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
 
 
 class InstructionTree(Tree[Section | Bullet | SubLine]):
-    """Tree that treats a multi-line bullet as one item: the cursor skips its continuation
-    lines, which share the bullet's highlight instead.
+    """Tree of sections and bullets with checkboxes. Bullets wrap to the tree's width
+    instead of scrolling sideways; the continuation lines of a bullet are display-only
+    child nodes, since Tree draws one line per node. The cursor skips them, and they share
+    the bullet's highlight, so the bullet reads as one item."""
 
-    Also shows where long bullets overflow the screen: "->" on rows cut off at the right
-    edge, and the horizontal scroll keys in the footer (the inherited arrow bindings are
-    hidden, so nothing showed you could scroll)."""
-
-    MORE = "->"
-    COMPONENT_CLASSES: ClassVar = {"instruction-tree--more"}
     DEFAULT_CSS = """
-    InstructionTree > .instruction-tree--more {
-        color: $text-accent;
-        text-style: bold;
+    InstructionTree {
+        overflow-x: hidden;
+        /* a vertical scrollbar appearing mustn't change the wrap width */
+        scrollbar-gutter: stable;
     }
     """
 
-    _scroll = Binding.Group("Scroll", compact=True)
-    BINDINGS: ClassVar = [
-        Binding("left", "scroll_left", "Scroll left", key_display="←", group=_scroll),
-        Binding("right", "scroll_right", "Scroll right", key_display="→", group=_scroll),
-    ]
+    def __init__(self, doc: Section, selected: set[Bullet]) -> None:
+        super().__init__("instructions")
+        self.show_root = False
+        self.selected = selected  # shared with Selector, which changes it in place
+        self.wrap_width = 0
+        self.heads: dict[Bullet, str] = {}  # each bullet's first display line
+
+        def add(parent: TreeNode, section: Section) -> None:
+            for child in section.children:
+                if isinstance(child, Section):
+                    add(parent.add("", data=child), child)
+                else:
+                    # Expanded so continuation lines show; not expandable, so no toggle
+                    # icon offsets bullets that wrap from those that don't
+                    parent.add("", data=child, expand=True, allow_expand=False)
+
+        add(self.root, doc)
+        self.root.expand()
+
+    def depth(self, node: TreeNode) -> int:
+        """Ancestors below the hidden root: the node's row starts this many guides in."""
+        n, parent = 0, node.parent
+        while parent is not None and parent is not self.root:
+            n, parent = n + 1, parent.parent
+        return n
+
+    def on_resize(self) -> None:
+        if (width := self.scrollable_content_region.width) != self.wrap_width:
+            self.wrap_width = width
+            self.rewrap()
+
+    def rewrap(self) -> None:
+        """Rebuild every bullet's continuation lines for the current width."""
+
+        def walk(node: TreeNode) -> None:
+            for child in node.children:
+                if isinstance(child.data, Section):
+                    walk(child)
+                    continue
+                # Rows start one guide in per ancestor; the bullet's text after "[ ] "
+                # and its children's labels both start one guide further in.
+                width = self.wrap_width - (self.depth(child) + 1) * self.guide_depth
+                head, *rest = wrap(child.data.text, width)
+                self.heads[child.data] = head
+                child.remove_children()
+                for line in rest:
+                    child.add_leaf(Text(line), data=SubLine(child.data, line))
+
+        walk(self.root)
+        self.relabel()
+
+    def relabel(self) -> None:
+        """Update checkboxes, after a selection change or rewrap."""
+
+        def walk(node: TreeNode) -> None:
+            for child in node.children:
+                data = child.data
+                if isinstance(data, SubLine):
+                    continue  # no checkbox: the bullet's own shows its state
+                # Text, not str: a str label is parsed as markup, which would eat "[x]"
+                box = f"[{mark(data, self.selected)}] "
+                if isinstance(data, Bullet):
+                    child.set_label(Text(box + self.heads.get(data, "")))
+                    continue
+                # Titles are short, so they are cut rather than wrapped, which would
+                # need continuation lines among the section's own children.
+                room = (
+                    self.wrap_width
+                    - self.depth(child) * self.guide_depth
+                    - len(self.ICON_NODE_EXPANDED + box)
+                )
+                title = data.title
+                if len(title) > room:
+                    title = title[: max(room - 1, 0)] + "…"
+                child.set_label(Text(box + title))
+                walk(child)
+
+        walk(self.root)
 
     def is_sub_line(self, line: int) -> bool:
         node = self.get_node_at_line(line)
@@ -177,25 +266,16 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
             style += self.get_component_rich_style("tree--cursor", partial=False)
         return super().render_label(node, base_style, style)
 
-    def row_width(self, node: TreeNode) -> int:
-        """Cells the node's row takes unscrolled: one guide per ancestor, then the label.
-        Assumes show_root is off, as Selector sets it."""
-        ancestors, parent = 0, node.parent
-        while parent is not None and parent is not self.root:
-            ancestors, parent = ancestors + 1, parent.parent
-        return ancestors * self.guide_depth + self.get_label_width(node)
-
     def render_line(self, y: int) -> Strip:
+        """Blank a continuation line's own "├──"/"└──" connector: it isn't an item."""
         strip = super().render_line(y)
-        width = self.size.width
         node = self.get_node_at_line(y + self.scroll_offset.y)
-        if node is None or width <= len(self.MORE):
+        if node is None or not isinstance(node.data, SubLine):
             return strip
-        if self.row_width(node) <= self.scroll_offset.x + width:
-            return strip
-        style = self.rich_style + self.get_component_rich_style("instruction-tree--more")
-        more = Strip([Segment(self.MORE, style)])
-        return Strip.join([strip.crop(0, width - len(self.MORE)), more])
+        end = self.depth(node) * self.guide_depth  # where the label starts
+        start = end - self.guide_depth
+        blank = Strip.blank(self.guide_depth, self.rich_style)
+        return Strip.join([strip.crop(0, start), blank, strip.crop(end, strip.cell_length)])
 
 
 class Selector(App[str]):
@@ -214,60 +294,23 @@ class Selector(App[str]):
         self.selected: set[Bullet] = set()
 
     def compose(self) -> ComposeResult:
-        tree = InstructionTree("instructions")
-        tree.show_root = False
-
-        def add(parent: TreeNode, section: Section) -> None:
-            for child in section.children:
-                if isinstance(child, Section):
-                    add(parent.add("", data=child), child)
-                elif "\n" in child.text:
-                    # Tree draws one line per node, so continuation lines get their own
-                    # nodes; expanded, since they are content rather than navigation
-                    node = parent.add("", data=child, expand=True)
-                    for line in child.text.splitlines()[1:]:
-                        # A child item starts 4 columns right of its parent's, but the
-                        # bullet's text starts 6 right ("▼ [ ] "); pad by the difference
-                        # so the markdown indent lines up with the bullet's text.
-                        node.add_leaf("", data=SubLine(child, "  " + line))
-                else:
-                    parent.add_leaf("", data=child)
-
-        add(tree.root, self.doc)
-        tree.root.expand()
-        yield tree
+        yield InstructionTree(self.doc, self.selected)
         yield Footer()
 
     def on_mount(self) -> None:
-        self.relabel()
         self.query_one(Tree).cursor_line = 0
 
-    def relabel(self) -> None:
-        def walk(node: TreeNode) -> None:
-            for child in node.children:
-                data = child.data
-                # Text, not str: a str label is parsed as markup, which would eat "[x]"
-                if isinstance(data, SubLine):
-                    label = data.text  # no checkbox: the bullet's own shows its state
-                elif isinstance(data, Section):
-                    label = f"[{mark(data, self.selected)}] {data.title}"
-                else:
-                    label = f"[{mark(data, self.selected)}] {data.text.splitlines()[0]}"
-                child.set_label(Text(label))
-                walk(child)
-
-        walk(self.query_one(Tree).root)
-
     def action_toggle(self) -> None:
-        node = self.query_one(Tree).cursor_node
-        if node is None:
+        tree = self.query_one(InstructionTree)
+        if tree.cursor_node is None:
             return
-        affected = set(bullets(node.data))
+        affected = set(bullets(tree.cursor_node.data))
+        # In place: the tree holds the same set
         if affected <= self.selected:
-            self.selected -= affected
+            self.selected.difference_update(affected)
         else:
-            self.selected |= affected
-        self.relabel()
+            self.selected.update(affected)
+        tree.relabel()
 
     def action_save(self) -> None:
         if not self.selected:

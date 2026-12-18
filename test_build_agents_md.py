@@ -1,6 +1,6 @@
 import asyncio
 
-from build_agents_md import Bullet, Section, Selector, bullets, parse, render
+from build_agents_md import Bullet, Section, Selector, bullets, parse, render, wrap
 
 DOC = """\
 # A
@@ -73,7 +73,7 @@ def test_ui_shows_bullet_continuation_lines() -> None:
             return labels, set(app.selected)
 
     labels, selected = asyncio.run(run())
-    assert labels == ["[ ] - a2", "    continued", "    - sub"]
+    assert labels == ["[ ] - a2", "  continued", "  - sub"]
     assert [b.text for b in selected] == ["- a2\n  continued\n  - sub"]
 
 
@@ -108,46 +108,48 @@ def test_ui_cursor_skips_continuation_lines() -> None:
     assert lit_on_a2 and not lit_on_a1  # continuation lines share the bullet's highlight
 
 
-def test_ui_footer_advertises_horizontal_scroll() -> None:
-    long_doc = "# A\n- " + "word " * 40 + "\n"
+def test_wrap_hangs_under_text_after_marker() -> None:
+    text = "- one two three four five six\n  - seven eight nine ten\n  plain words here"
+    assert wrap(text, 14) == [
+        "- one two",
+        "  three four",
+        "  five six",
+        "  - seven",
+        "    eight nine",
+        "    ten",
+        "  plain words",
+        "  here",
+    ]
 
-    async def run() -> tuple[set[str], int]:
+
+def test_ui_wraps_to_width_and_rewraps_on_resize() -> None:
+    long_doc = "# " + "Title " * 20 + "\n- " + "word " * 40 + "\n"
+
+    def rows(tree) -> list[str]:
+        return [tree.render_line(y).text.rstrip() for y in range(tree.size.height)]
+
+    async def run() -> tuple[list[str], list[str], int, int]:
         app = Selector(parse(long_doc), "x")
-        async with app.run_test(size=(40, 10)) as pilot:
+        async with app.run_test(size=(40, 20)) as pilot:
             tree = app.query_one("Tree")
             tree.root.expand_all()
             await pilot.pause()
-            shown = {
-                b.action for _, b, _, _ in app.screen.active_bindings.values() if b.show
-            }
+            narrow = rows(tree)
             await pilot.press("right")
+            scroll_x = tree.scroll_x
+            await pilot.resize_terminal(80, 20)
             await pilot.pause()
-            return shown, tree.scroll_x
+            return narrow, rows(tree), scroll_x, tree.max_scroll_x
 
-    shown, scroll_x = asyncio.run(run())
-    assert {"scroll_left", "scroll_right"} <= shown
-    assert scroll_x > 0
-
-
-def test_ui_marks_rows_cut_off_at_right_edge() -> None:
-    long_doc = "# A\n- " + "word " * 40 + "\n- short\n"
-
-    async def run() -> tuple[list[str], list[str]]:
-        app = Selector(parse(long_doc), "x")
-        async with app.run_test(size=(40, 10)) as pilot:
-            tree = app.query_one("Tree")
-            tree.root.expand_all()
-            await pilot.pause()
-            before = [tree.render_line(y).text for y in range(3)]
-            tree.scroll_to(x=tree.max_scroll_x, animate=False)
-            await pilot.pause()
-            after = [tree.render_line(y).text for y in range(3)]
-            return before, after
-
-    (section, long, short), after = asyncio.run(run())
-    assert long.endswith("->") and "word" in long
-    assert not section.rstrip().endswith("->") and not short.rstrip().endswith("->")
-    assert not any(row.rstrip().endswith("->") for row in after)  # scrolled to the end
+    narrow, wide, scroll_x, max_scroll_x = asyncio.run(run())
+    assert scroll_x == max_scroll_x == 0
+    title, *body = [r for r in narrow if r]
+    assert title.endswith("…") and len(title) <= 40
+    assert all(len(r) <= 40 for r in body) and len(body) > 4
+    assert " ".join(body).split().count("word") == 40
+    # no connector, and the wrapped text lines up with the text after "- "
+    assert body[1] == " " * body[0].index("word") + body[1].lstrip()
+    assert len([r for r in wide if r]) < len(narrow)
 
 
 def test_ui_toggle_twice_clears() -> None:

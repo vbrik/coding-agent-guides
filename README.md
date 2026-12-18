@@ -11,10 +11,10 @@ prints the resulting `AGENTS.md`.
 ln -s AGENTS.md /path/to/project/CLAUDE.md         # Claude Code reads CLAUDE.md
 ```
 
-Keys: Up/Down move, Left/Right scroll long lines (marked `->`), Enter
-expands/collapses, Space selects a bullet (with its sub-bullets, shown
-under it; the cursor skips them) or a whole section, Ctrl+S prints the
-result, Q or Esc quits with no output (exit 1).
+Keys: Up/Down move, Enter expands/collapses a section, Space selects a
+bullet (with its sub-bullets) or a whole section, Ctrl+S prints the result,
+Q or Esc quits with no output (exit 1). Long bullets wrap to the terminal's
+width; the cursor moves by whole bullets.
 The UI draws on stderr, so redirecting stdout is safe.
 
 - The output inlines every selected bullet, so agents can't skip loading
