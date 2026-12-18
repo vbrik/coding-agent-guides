@@ -117,6 +117,18 @@ def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
     return "x" if n and n == len(bullets(node)) else "-" if n else " "
 
 
+class InstructionTree(Tree[Section | Bullet | SubLine]):
+    """Tree that lists its horizontal scroll keys in the footer: long bullets overflow
+    the screen, and the inherited arrow bindings are hidden, so nothing showed you could
+    scroll."""
+
+    _scroll = Binding.Group("Scroll", compact=True)
+    BINDINGS: ClassVar = [
+        Binding("left", "scroll_left", "Scroll left", key_display="←", group=_scroll),
+        Binding("right", "scroll_right", "Scroll right", key_display="→", group=_scroll),
+    ]
+
+
 class Selector(App[str]):
     """Tree of sections and bullets with checkboxes; returns the rendered AGENTS.md on save."""
 
@@ -133,7 +145,7 @@ class Selector(App[str]):
         self.selected: set[Bullet] = set()
 
     def compose(self) -> ComposeResult:
-        tree: Tree[Section | Bullet | SubLine] = Tree("instructions")
+        tree = InstructionTree("instructions")
         tree.show_root = False
 
         def add(parent: TreeNode, section: Section) -> None:

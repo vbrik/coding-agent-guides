@@ -77,6 +77,27 @@ def test_ui_shows_bullet_continuation_lines() -> None:
     assert [b.text for b in selected] == ["- a2\n  continued\n  - sub"]
 
 
+def test_ui_footer_advertises_horizontal_scroll() -> None:
+    long_doc = "# A\n- " + "word " * 40 + "\n"
+
+    async def run() -> tuple[set[str], int]:
+        app = Selector(parse(long_doc), "x")
+        async with app.run_test(size=(40, 10)) as pilot:
+            tree = app.query_one("Tree")
+            tree.root.expand_all()
+            await pilot.pause()
+            shown = {
+                b.action for _, b, _, _ in app.screen.active_bindings.values() if b.show
+            }
+            await pilot.press("right")
+            await pilot.pause()
+            return shown, tree.scroll_x
+
+    shown, scroll_x = asyncio.run(run())
+    assert {"scroll_left", "scroll_right"} <= shown
+    assert scroll_x > 0
+
+
 def test_ui_toggle_twice_clears() -> None:
     async def run() -> set[Bullet]:
         app = Selector(parse(DOC), "x")
