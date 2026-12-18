@@ -77,6 +77,37 @@ def test_ui_shows_bullet_continuation_lines() -> None:
     assert [b.text for b in selected] == ["- a2\n  continued\n  - sub"]
 
 
+def label_bg(tree, y: int, word: str):
+    """Background colour of the segment of tree row y that shows word."""
+    return next(seg.style.bgcolor for seg in tree.render_line(y) if word in seg.text)
+
+
+def test_ui_cursor_skips_continuation_lines() -> None:
+    # Lines with A expanded: 0 A, 1 a1, 2 a2, 3 continued, 4 sub, 5 A sub, 6 B
+    async def run() -> tuple[list[int], bool, bool]:
+        app = Selector(parse(DOC), "x")
+        async with app.run_test() as pilot:
+            tree = app.query_one("Tree")
+            tree.root.children[0].expand()
+            await pilot.pause()
+            lines = []
+            for key in ["down", "down", "down", "up"]:
+                await pilot.press(key)
+                lines.append(tree.cursor_line)
+            tree.cursor_line = 3  # e.g. a mouse click on "continued"
+            lines.append(tree.cursor_line)
+            cursor_bg = label_bg(tree, 2, "a2")
+            lit_on_a2 = label_bg(tree, 3, "continued") == cursor_bg
+            await pilot.press("up")
+            await pilot.pause()
+            lit_on_a1 = label_bg(tree, 3, "continued") == cursor_bg
+            return lines, lit_on_a2, lit_on_a1
+
+    lines, lit_on_a2, lit_on_a1 = asyncio.run(run())
+    assert lines == [1, 2, 5, 2, 2]
+    assert lit_on_a2 and not lit_on_a1  # continuation lines share the bullet's highlight
+
+
 def test_ui_footer_advertises_horizontal_scroll() -> None:
     long_doc = "# A\n- " + "word " * 40 + "\n"
 

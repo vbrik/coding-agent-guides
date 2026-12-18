@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -40,7 +41,7 @@ class Bullet:
 
 @dataclass(eq=False)
 class SubLine:
-    """Display-only tree node for a bullet's continuation line; selecting it selects the bullet."""
+    """Display-only tree node for a bullet's continuation line; the cursor skips it."""
 
     bullet: Bullet
     text: str
@@ -120,9 +121,12 @@ def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
 
 
 class InstructionTree(Tree[Section | Bullet | SubLine]):
-    """Tree that shows where long bullets overflow the screen: "->" on rows cut off at
-    the right edge, and the horizontal scroll keys in the footer (the inherited arrow
-    bindings are hidden, so nothing showed you could scroll)."""
+    """Tree that treats a multi-line bullet as one item: the cursor skips its continuation
+    lines, which share the bullet's highlight instead.
+
+    Also shows where long bullets overflow the screen: "->" on rows cut off at the right
+    edge, and the horizontal scroll keys in the footer (the inherited arrow bindings are
+    hidden, so nothing showed you could scroll)."""
 
     MORE = "->"
     COMPONENT_CLASSES: ClassVar = {"instruction-tree--more"}
@@ -138,6 +142,40 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
         Binding("left", "scroll_left", "Scroll left", key_display="←", group=_scroll),
         Binding("right", "scroll_right", "Scroll right", key_display="→", group=_scroll),
     ]
+
+    def is_sub_line(self, line: int) -> bool:
+        node = self.get_node_at_line(line)
+        return node is not None and isinstance(node.data, SubLine)
+
+    def validate_cursor_line(self, value: int) -> int:
+        """Move a cursor that lands on a continuation line (by any key, click or
+        move_cursor) to its bullet."""
+        value = super().validate_cursor_line(value)
+        node = self.get_node_at_line(value)
+        if node is not None and isinstance(node.data, SubLine) and node.parent is not None:
+            return node.parent.line
+        return value
+
+    def action_cursor_down(self) -> None:
+        """Step past the current bullet's continuation lines, which validate_cursor_line
+        would otherwise send back to the bullet, and scroll them into view."""
+        line = self.cursor_line + 1
+        while self.is_sub_line(line):
+            line += 1
+        node = self.get_node_at_line(line)
+        if node is None:  # at the end already
+            return
+        self.cursor_line = line
+        last = line
+        while self.is_sub_line(last + 1):
+            last += 1
+        self.scroll_to_line(last, animate=False)  # show the whole item...
+        self.scroll_to_line(line, animate=False)  # ...unless it's taller than the screen
+
+    def render_label(self, node: TreeNode, base_style: Style, style: Style) -> Text:
+        if isinstance(node.data, SubLine) and node.parent is self.cursor_node:
+            style += self.get_component_rich_style("tree--cursor", partial=False)
+        return super().render_label(node, base_style, style)
 
     def row_width(self, node: TreeNode) -> int:
         """Cells the node's row takes unscrolled: one guide per ancestor, then the label.
