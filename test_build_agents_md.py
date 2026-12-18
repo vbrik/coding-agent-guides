@@ -64,7 +64,7 @@ def test_ui_shows_bullet_continuation_lines() -> None:
         app = Selector(parse(DOC), "x")
         async with app.run_test() as pilot:
             tree = app.query_one("Tree")
-            a2 = tree.root.children[0].children[1]
+            a2 = tree.root.children[0].children[2]  # after the intro line and a1
             labels = [str(a2.label)] + [str(c.label) for c in a2.children]
             tree.root.children[0].expand()
             await pilot.pause()
@@ -83,7 +83,7 @@ def label_bg(tree, y: int, word: str):
 
 
 def test_ui_cursor_skips_continuation_lines() -> None:
-    # Lines with A expanded: 0 A, 1 a1, 2 a2, 3 continued, 4 sub, 5 A sub, 6 B
+    # Lines with A expanded: 0 A, 1 Intro, 2 a1, 3 a2, 4 continued, 5 sub, 6 A sub, 7 B
     async def run() -> tuple[list[int], bool, bool]:
         app = Selector(parse(DOC), "x")
         async with app.run_test() as pilot:
@@ -94,28 +94,29 @@ def test_ui_cursor_skips_continuation_lines() -> None:
             for key in ["down", "down", "down", "up"]:
                 await pilot.press(key)
                 lines.append(tree.cursor_line)
-            tree.cursor_line = 3  # e.g. a mouse click on "continued"
+            tree.cursor_line = 4  # e.g. a mouse click on "continued"
             lines.append(tree.cursor_line)
-            cursor_bg = label_bg(tree, 2, "a2")
-            lit_on_a2 = label_bg(tree, 3, "continued") == cursor_bg
+            cursor_bg = label_bg(tree, 3, "a2")
+            lit_on_a2 = label_bg(tree, 4, "continued") == cursor_bg
             await pilot.press("up")
             await pilot.pause()
-            lit_on_a1 = label_bg(tree, 3, "continued") == cursor_bg
+            lit_on_a1 = label_bg(tree, 4, "continued") == cursor_bg
             return lines, lit_on_a2, lit_on_a1
 
     lines, lit_on_a2, lit_on_a1 = asyncio.run(run())
-    assert lines == [1, 2, 5, 2, 2]
+    assert lines == [2, 3, 6, 3, 3]
     assert lit_on_a2 and not lit_on_a1  # continuation lines share the bullet's highlight
 
 
 def test_ui_right_expands_left_collapses_or_jumps_to_section() -> None:
-    # Lines with A expanded: 0 A, 1 a1, 2 a2, 3 continued, 4 sub, 5 A sub, (6 as1), B
+    # Lines with A expanded: 0 A, 1 Intro, 2 a1, 3 a2, 4 continued, 5 sub, 6 A sub,
+    # (7 as1), B
     async def run() -> tuple[list[tuple[str, int, bool, bool]], bool]:
         app = Selector(parse(DOC), "x")
         async with app.run_test() as pilot:
             tree = app.query_one("Tree")
             a = tree.root.children[0]
-            a2, a_sub = a.children[1:]
+            a2, a_sub = a.children[2:]
             keys = "right right down down left down down down right down left left left left left"
             states = []
             for key in keys.split():
@@ -127,21 +128,51 @@ def test_ui_right_expands_left_collapses_or_jumps_to_section() -> None:
     assert states == [
         ("right", 0, True, False),  # expands A
         ("right", 0, True, False),  # already expanded
-        ("down", 1, True, False),
         ("down", 2, True, False),
+        ("down", 3, True, False),
         ("left", 0, True, False),  # bullet a2: jumps to its section, A
-        ("down", 1, True, False),
         ("down", 2, True, False),
-        ("down", 5, True, False),
-        ("right", 5, True, True),  # expands A sub
-        ("down", 6, True, True),
-        ("left", 5, True, True),  # bullet as1: jumps to A sub
-        ("left", 5, True, False),  # collapses A sub
+        ("down", 3, True, False),
+        ("down", 6, True, False),
+        ("right", 6, True, True),  # expands A sub
+        ("down", 7, True, True),
+        ("left", 6, True, True),  # bullet as1: jumps to A sub
+        ("left", 6, True, False),  # collapses A sub
         ("left", 0, True, False),  # collapsed A sub: jumps to A
         ("left", 0, False, False),  # collapses A
         ("left", 0, False, False),  # collapsed top-level section: nowhere to go
     ]
     assert a2_expanded  # Left on a bullet never collapses its wrapped lines
+
+
+def test_ui_shows_intro_text_without_checkbox_or_cursor() -> None:
+    doc = "Preamble.\n# A\n" + "intro " * 12 + "\n- a1\n# B\nOnly intro.\n"
+
+    def rows(tree) -> list[str]:
+        return [tree.render_line(y).text.rstrip() for y in range(tree.size.height)]
+
+    async def run() -> tuple[list[str], list[int]]:
+        app = Selector(parse(doc), "x")
+        async with app.run_test(size=(40, 20)) as pilot:
+            tree = app.query_one("Tree")
+            tree.root.expand_all()
+            await pilot.pause()
+            lines = [tree.cursor_line]  # starts on A, below the preamble
+            for key in ["up", "down", "up", "down", "down", "down"]:
+                await pilot.press(key)
+                lines.append(tree.cursor_line)
+            return [r for r in rows(tree) if r], lines
+
+    rows_, lines = asyncio.run(run())
+    preamble, a, *intro, a1, b, only = rows_
+    assert (preamble, a, a1, b) == ("Preamble.", "▼ [ ] A", "└── [ ] - a1", "▼ [ ] B")
+    # wrapped, no checkbox, and the guide carries on to a1
+    assert len(intro) > 1 and all(r.startswith("│   intro") and len(r) <= 40 for r in intro)
+    assert " ".join(intro).split().count("intro") == 12
+    assert only == "    Only intro."  # last child: no guide continues past it
+    # 0 Preamble, 1 A, 2-4 intro, 5 a1, 6 B, 7 Only intro: Up from A stays put,
+    # Down skips the intro, Up from a1 lands on A, Down past B finds nothing
+    assert len(intro) == 3 and lines == [1, 1, 5, 1, 5, 6, 6]
 
 
 def test_wrap_hangs_under_text_after_marker() -> None:

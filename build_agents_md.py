@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
+from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -45,6 +46,16 @@ class SubLine:
 
     bullet: Bullet
     text: str
+
+
+@dataclass(eq=False)
+class IntroLine:
+    """Display-only tree node for a line of a section's intro text; the cursor skips it."""
+
+    text: str
+
+
+DisplayOnly = SubLine | IntroLine
 
 
 @dataclass(eq=False)
@@ -139,11 +150,13 @@ def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
     return "x" if n and n == len(bullets(node)) else "-" if n else " "
 
 
-class InstructionTree(Tree[Section | Bullet | SubLine]):
+class InstructionTree(Tree[Section | Bullet | SubLine | IntroLine]):
     """Tree of sections and bullets with checkboxes. Bullets wrap to the tree's width
     instead of scrolling sideways; the continuation lines of a bullet are display-only
     child nodes, since Tree draws one line per node. The cursor skips them, and they share
-    the bullet's highlight, so the bullet reads as one item."""
+    the bullet's highlight, so the bullet reads as one item. A section's intro text shows,
+    wrapped, as display-only lines ahead of its children; it has no checkbox, since it is
+    output whenever anything in its section is selected."""
 
     DEFAULT_CSS = """
     InstructionTree {
@@ -159,8 +172,24 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
         Binding("left", "collapse_or_parent", "Collapse", show=False),
     ]
 
+    # Turns an intro line's "├──"/"└──" connector into the guide that continues past it
+    # ("│" if items follow it, blank if not): the line belongs to its section, not to
+    # the list of items.
+    CONNECTOR_TO_GUIDE: ClassVar = str.maketrans(
+        {
+            old: new
+            for _, vertical, terminator, cross in Tree.LINES.values()
+            for old, new in [
+                (cross[0], vertical[0]),
+                (cross[1], " "),
+                (terminator[0], " "),
+                (terminator[1], " "),
+            ]
+        }
+    )
+
     def __init__(self, doc: Section, selected: set[Bullet]) -> None:
-        super().__init__("instructions")
+        super().__init__("instructions", data=doc)  # root's data: for its intro
         self.show_root = False
         self.selected = selected  # shared with Selector, which changes it in place
         self.wrap_width = 0
@@ -191,10 +220,22 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
             self.rewrap()
 
     def rewrap(self) -> None:
-        """Rebuild every bullet's continuation lines for the current width."""
+        """Rebuild every intro's lines and bullet's continuation lines for the current
+        width."""
 
         def walk(node: TreeNode) -> None:
+            for old in [c for c in node.children if isinstance(c.data, IntroLine)]:
+                old.remove()
+            first = next(iter(node.children), None)
+            # Intro lines start one guide in per ancestor, counting their section; text
+            # before the first heading starts at the left edge.
+            depth = 0 if node is self.root else self.depth(node) + 1
+            for text in node.data.intro:
+                for line in wrap(text, self.wrap_width - depth * self.guide_depth):
+                    node.add_leaf(Text(line), data=IntroLine(line), before=first)
             for child in node.children:
+                if isinstance(child.data, IntroLine):
+                    continue
                 if isinstance(child.data, Section):
                     walk(child)
                     continue
@@ -216,8 +257,8 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
         def walk(node: TreeNode) -> None:
             for child in node.children:
                 data = child.data
-                if isinstance(data, SubLine):
-                    continue  # no checkbox: the bullet's own shows its state
+                if isinstance(data, DisplayOnly):
+                    continue  # no checkbox: not selectable on its own
                 # Text, not str: a str label is parsed as markup, which would eat "[x]"
                 box = f"[{mark(data, self.selected)}] "
                 if isinstance(data, Bullet):
@@ -238,31 +279,39 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
 
         walk(self.root)
 
-    def is_sub_line(self, line: int) -> bool:
+    def is_display_only(self, line: int) -> bool:
+        if line < 0:  # get_node_at_line would count it from the end
+            return False
         node = self.get_node_at_line(line)
-        return node is not None and isinstance(node.data, SubLine)
+        return node is not None and isinstance(node.data, DisplayOnly)
 
     def validate_cursor_line(self, value: int) -> int:
-        """Move a cursor that lands on a continuation line (by any key, click or
-        move_cursor) to its bullet."""
+        """Move a cursor that lands on a display-only line (by any key, click or
+        move_cursor) to the item above it: a continuation line's bullet, an intro line's
+        section. Intro text before the first heading has no item above; use the one below."""
         value = super().validate_cursor_line(value)
-        node = self.get_node_at_line(value)
-        if node is not None and isinstance(node.data, SubLine) and node.parent is not None:
-            return node.parent.line
-        return value
+        line = value
+        while self.is_display_only(line):
+            line -= 1
+        if line >= 0:
+            return line
+        line = value
+        while self.is_display_only(line):
+            line += 1
+        return line if self.get_node_at_line(line) is not None else value
 
     def action_cursor_down(self) -> None:
-        """Step past the current bullet's continuation lines, which validate_cursor_line
-        would otherwise send back to the bullet, and scroll them into view."""
+        """Step past display-only lines, which validate_cursor_line would otherwise send
+        back up, and scroll the new item's own (its continuation or intro lines) into view."""
         line = self.cursor_line + 1
-        while self.is_sub_line(line):
+        while self.is_display_only(line):
             line += 1
         node = self.get_node_at_line(line)
         if node is None:  # at the end already
             return
         self.cursor_line = line
         last = line
-        while self.is_sub_line(last + 1):
+        while self.is_display_only(last + 1):
             last += 1
         self.scroll_to_line(last, animate=False)  # show the whole item...
         self.scroll_to_line(line, animate=False)  # ...unless it's taller than the screen
@@ -291,15 +340,22 @@ class InstructionTree(Tree[Section | Bullet | SubLine]):
         return super().render_label(node, base_style, style)
 
     def render_line(self, y: int) -> Strip:
-        """Blank a continuation line's own "├──"/"└──" connector: it isn't an item."""
+        """Replace a display-only line's own "├──"/"└──" connector: it isn't an item.
+        A continuation line's is blanked; an intro line's becomes the guide past it."""
         strip = super().render_line(y)
         node = self.get_node_at_line(y + self.scroll_offset.y)
-        if node is None or not isinstance(node.data, SubLine):
-            return strip
+        if node is None or not isinstance(node.data, DisplayOnly) or not self.depth(node):
+            return strip  # top-level lines have no connector
         end = self.depth(node) * self.guide_depth  # where the label starts
         start = end - self.guide_depth
-        blank = Strip.blank(self.guide_depth, self.rich_style)
-        return Strip.join([strip.crop(0, start), blank, strip.crop(end, strip.cell_length)])
+        if isinstance(node.data, SubLine):
+            middle = Strip.blank(self.guide_depth, self.rich_style)
+        else:
+            middle = Strip(
+                Segment(seg.text.translate(self.CONNECTOR_TO_GUIDE), seg.style, seg.control)
+                for seg in strip.crop(start, end)
+            )
+        return Strip.join([strip.crop(0, start), middle, strip.crop(end, strip.cell_length)])
 
 
 class Selector(App[str]):
