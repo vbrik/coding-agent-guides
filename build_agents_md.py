@@ -309,7 +309,9 @@ class Selector(App[str]):
         # priority: Tree binds space to expand/collapse; enter still does that
         Binding("space", "toggle", "Select", priority=True),
         Binding("ctrl+s", "save", "Save-and-quit"),
-        Binding("q,escape", "quit", "Quit-without-saving"),
+        # ctrl+c: Textual binds it to a "press q to quit" notice; here, as in most CLI
+        # tools, it quits. Nothing here is copyable, so no copy binding is lost.
+        Binding("q,escape,ctrl+c", "quit", "Quit-without-saving"),
     ]
 
     def __init__(self, root: Section, source: str) -> None:

@@ -14,9 +14,9 @@ ln -s AGENTS.md /path/to/project/CLAUDE.md         # Claude Code reads CLAUDE.md
 Keys: Up/Down move, Right expands a section, Left collapses it (or, on a
 bullet or collapsed section, jumps to the enclosing section), Enter toggles
 a section, Space selects a bullet (with its sub-bullets) or a whole
-section, Ctrl+S prints the result, Q or Esc quits with no output (exit 1).
-Long bullets wrap to the terminal's width; the cursor moves by whole
-bullets.
+section, Ctrl+S prints the result, Q, Esc or Ctrl+C quits with no output
+(exit 1). Long bullets wrap to the terminal's width; the cursor moves by
+whole bullets.
 The UI draws on stderr, so redirecting stdout is safe.
 
 - The output inlines every selected bullet, so agents can't skip loading

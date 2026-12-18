@@ -188,6 +188,18 @@ def test_ui_wraps_to_width_and_rewraps_on_resize() -> None:
     assert len([r for r in wide if r]) < len(narrow)
 
 
+def test_ui_ctrl_c_quits_without_saving() -> None:
+    async def run() -> tuple[bool, str | None]:
+        app = Selector(parse(DOC), "x")
+        async with app.run_test() as pilot:
+            await pilot.press("space")  # something selected, so saving would output it
+            await pilot.press("ctrl+c")
+            await pilot.pause()
+            return app.is_running, app.return_value
+
+    assert asyncio.run(run()) == (False, None)
+
+
 def test_ui_toggle_twice_clears() -> None:
     async def run() -> set[Bullet]:
         app = Selector(parse(DOC), "x")
