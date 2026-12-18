@@ -37,6 +37,14 @@ class Bullet:
 
 
 @dataclass(eq=False)
+class SubLine:
+    """Display-only tree node for a bullet's continuation line; selecting it selects the bullet."""
+
+    bullet: Bullet
+    text: str
+
+
+@dataclass(eq=False)
 class Section:
     title: str
     level: int
@@ -73,10 +81,12 @@ def parse(text: str) -> Section:
     return root
 
 
-def bullets(node: Section | Bullet) -> list[Bullet]:
+def bullets(node: Section | Bullet | SubLine) -> list[Bullet]:
     """All bullets at or below node, in document order."""
     if isinstance(node, Bullet):
         return [node]
+    if isinstance(node, SubLine):
+        return [node.bullet]
     return [b for child in node.children for b in bullets(child)]
 
 
@@ -101,7 +111,7 @@ def render(root: Section, selected: set[Bullet], source: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip() + "\n"
 
 
-def mark(node: Section | Bullet, selected: set[Bullet]) -> str:
+def mark(node: Section | Bullet | SubLine, selected: set[Bullet]) -> str:
     """Checkbox for a node: x all selected, - some, space none."""
     n = sum(b in selected for b in bullets(node))
     return "x" if n and n == len(bullets(node)) else "-" if n else " "
@@ -123,13 +133,22 @@ class Selector(App[str]):
         self.selected: set[Bullet] = set()
 
     def compose(self) -> ComposeResult:
-        tree: Tree[Section | Bullet] = Tree("instructions")
+        tree: Tree[Section | Bullet | SubLine] = Tree("instructions")
         tree.show_root = False
 
         def add(parent: TreeNode, section: Section) -> None:
             for child in section.children:
                 if isinstance(child, Section):
                     add(parent.add("", data=child), child)
+                elif "\n" in child.text:
+                    # Tree draws one line per node, so continuation lines get their own
+                    # nodes; expanded, since they are content rather than navigation
+                    node = parent.add("", data=child, expand=True)
+                    for line in child.text.splitlines()[1:]:
+                        # A child item starts 4 columns right of its parent's, but the
+                        # bullet's text starts 6 right ("▼ [ ] "); pad by the difference
+                        # so the markdown indent lines up with the bullet's text.
+                        node.add_leaf("", data=SubLine(child, "  " + line))
                 else:
                     parent.add_leaf("", data=child)
 
@@ -147,8 +166,13 @@ class Selector(App[str]):
             for child in node.children:
                 data = child.data
                 # Text, not str: a str label is parsed as markup, which would eat "[x]"
-                title = data.title if isinstance(data, Section) else data.text
-                child.set_label(Text(f"[{mark(data, self.selected)}] {title}"))
+                if isinstance(data, SubLine):
+                    label = data.text  # no checkbox: the bullet's own shows its state
+                elif isinstance(data, Section):
+                    label = f"[{mark(data, self.selected)}] {data.title}"
+                else:
+                    label = f"[{mark(data, self.selected)}] {data.text.splitlines()[0]}"
+                child.set_label(Text(label))
                 walk(child)
 
         walk(self.query_one(Tree).root)

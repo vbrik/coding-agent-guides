@@ -11,8 +11,9 @@ prints the resulting `AGENTS.md`.
 ln -s AGENTS.md /path/to/project/CLAUDE.md         # Claude Code reads CLAUDE.md
 ```
 
-Keys: arrows move, Enter expands/collapses, Space selects a bullet or a whole
-section, Ctrl+S prints the result, Q or Esc quits with no output (exit 1).
+Keys: arrows move, Enter expands/collapses, Space selects a bullet (with its
+sub-bullets, shown as its children) or a whole section, Ctrl+S prints the
+result, Q or Esc quits with no output (exit 1).
 The UI draws on stderr, so redirecting stdout is safe.
 
 - The output inlines every selected bullet, so agents can't skip loading

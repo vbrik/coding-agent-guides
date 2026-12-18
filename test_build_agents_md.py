@@ -59,6 +59,24 @@ def test_ui_select_section_and_save() -> None:
     assert "# B" not in out
 
 
+def test_ui_shows_bullet_continuation_lines() -> None:
+    async def run() -> tuple[list[str], set[Bullet]]:
+        app = Selector(parse(DOC), "x")
+        async with app.run_test() as pilot:
+            tree = app.query_one("Tree")
+            a2 = tree.root.children[0].children[1]
+            labels = [str(a2.label)] + [str(c.label) for c in a2.children]
+            tree.root.children[0].expand()
+            await pilot.pause()
+            tree.move_cursor(a2.children[1])  # the sub-bullet line
+            await pilot.press("space")
+            return labels, set(app.selected)
+
+    labels, selected = asyncio.run(run())
+    assert labels == ["[ ] - a2", "    continued", "    - sub"]
+    assert [b.text for b in selected] == ["- a2\n  continued\n  - sub"]
+
+
 def test_ui_toggle_twice_clears() -> None:
     async def run() -> set[Bullet]:
         app = Selector(parse(DOC), "x")
